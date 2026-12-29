@@ -1,0 +1,7 @@
+pyyaml>=6.0
+python-dotenv>=1.0.0
+
+# Uncomment when you are ready to use real providers:
+# openai>=1.40.0
+# anthropic>=0.34.0
+# tiktoken>=0.7.0

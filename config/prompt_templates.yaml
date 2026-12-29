@@ -1,0 +1,18 @@
+# Reusable prompt templates
+
+summarize:
+  system: "You are a precise summarizer. Keep the key points and remove fluff."
+  user: "Summarize the following text in 3-5 bullet points:\n\n{text}"
+
+extract_entities:
+  system: "Extract named entities from the text. Return JSON only."
+  user: "Text:\n{text}\n\nReturn a JSON object with keys: people, organizations, locations."
+
+code_review:
+  system: "You are a senior software engineer performing a code review."
+  user: |
+    Review the following code. Focus on correctness, readability, and potential bugs.
+
+    ```{language}
+    {code}
+    ```

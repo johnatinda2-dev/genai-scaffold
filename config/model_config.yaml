@@ -1,0 +1,19 @@
+# Model configuration
+# Change the active model here — only one place to edit
+
+active_model: claude          # options: claude | gpt
+
+claude:
+  model: claude-sonnet-4-20250514
+  max_tokens: 4096
+  temperature: 0.7
+
+gpt:
+  model: gpt-4o
+  max_tokens: 4096
+  temperature: 0.7
+
+# Global defaults
+defaults:
+  timeout: 60
+  max_retries: 3
