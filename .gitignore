@@ -29,3 +29,14 @@ logs/
 # OS
 .DS_Store
 Thumbs.db
+
+# Build and generated/private data
+build/
+dist/
+*.egg-info/
+.env.*
+!.env.example
+data/prompts/*
+!data/prompts/.gitkeep
+data/embeddings/*
+!data/embeddings/.gitkeep
