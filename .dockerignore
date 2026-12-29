@@ -1,0 +1,13 @@
+**
+!requirements.txt
+!config/
+!config/**
+!src/
+!src/**
+!examples/
+!examples/**
+**/__pycache__/
+**/.env
+**/.env.*
+**/*.pem
+**/*.key

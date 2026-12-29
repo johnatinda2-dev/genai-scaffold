@@ -1,28 +1,17 @@
-"""Few-shot example helpers."""
+"""Few-shot example helper (all examples are caller-supplied text)."""
+from src.handlers.error_handler import InputError
 
-from typing import List, Dict
 
-
-def build_few_shot_prompt(
-    instruction: str,
-    examples: List[Dict[str, str]],
-    query: str,
-) -> str:
-    """
-    Build a few-shot prompt.
-
-    examples: list of {"input": ..., "output": ...}
-    """
+def build_few_shot_prompt(instruction, examples, query):
+    if not isinstance(instruction, str) or not isinstance(query, str) or not isinstance(examples, (list, tuple)) or len(examples) > 10:
+        raise InputError("Invalid or excessive few-shot examples.")
     parts = [instruction, ""]
-
     for i, ex in enumerate(examples, 1):
-        parts.append(f"Example {i}:")
-        parts.append(f"Input: {ex['input']}")
-        parts.append(f"Output: {ex['output']}")
-        parts.append("")
-
-    parts.append("Now solve this:")
-    parts.append(f"Input: {query}")
-    parts.append("Output:")
-
-    return "\n".join(parts)
+        if not isinstance(ex, dict) or set(ex) != {"input", "output"} or not all(isinstance(v, str) for v in ex.values()):
+            raise InputError("Examples need text input and output.")
+        parts.extend([f"Example {i}:", f"Input: {ex['input']}", f"Output: {ex['output']}", ""])
+    parts.extend(["Now solve this:", f"Input: {query}", "Output:"])
+    prompt = "\n".join(parts)
+    if len(prompt.encode("utf-8")) > 65536:
+        raise InputError("Few-shot prompt exceeded safe size.")
+    return prompt

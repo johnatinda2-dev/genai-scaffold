@@ -1,0 +1,1 @@
+"""GenAI scaffold package."""
