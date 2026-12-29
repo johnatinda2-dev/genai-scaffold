@@ -2,7 +2,7 @@ from setuptools import setup, find_packages
 
 setup(
     name="genai-scaffold",
-    version="0.2.0",
+    version="0.3.0",
     packages=find_packages(exclude=("tests",)),
     package_data={"config": ["*.yaml"]},
     install_requires=["PyYAML==6.0.3"],
@@ -11,5 +11,6 @@ setup(
         "genai-complete=examples.basic_completion:main",
         "genai-chat=examples.chat_session:main",
         "genai-chain=examples.chain_prompts:main",
+        "genai-readiness=examples.readiness:main",
     ]},
 )

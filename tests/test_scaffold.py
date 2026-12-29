@@ -20,6 +20,7 @@ from src.prompt_engineering.chainer import PromptChain
 from src.prompt_engineering.few_shot import build_few_shot_prompt
 from src.utils.cache import ResponseCache
 from src.utils.rate_limiter import RateLimiter
+from src.utils.budget import BudgetGuard, Quote, DailyLimits, SQLiteBudgetLedger
 from src.utils.token_counter import estimate_tokens, estimate_cost, estimate_text_request
 
 FAKE_OPENAI = {"GENAI_ALLOW_LIVE": "1", "OPENAI_API_KEY": "fixture-test-key"}
@@ -43,6 +44,14 @@ class CaptureTransport:
 
 
 class ClientTests(unittest.TestCase):
+    def guard(self, provider):
+        path = tempfile.TemporaryDirectory()
+        self.addCleanup(path.cleanup)
+        model = "gpt-4o" if provider == "gpt" else "claude-sonnet-4-20250514"
+        return BudgetGuard(SQLiteBudgetLedger(Path(path.name)/"budget.sqlite", initialize=True), "a"*32,
+                           Quote(provider, model, 1_000_000, 2_000_000, 100_000),
+                           DailyLimits(100,100_000_000), DailyLimits(1000,1_000_000_000))
+
     def test_default_factory_no_transport(self):
         with patch.dict(os.environ, FAKE_ANTHROPIC, clear=True), patch.object(HTTPSJSONTransport, "post", side_effect=AssertionError("No network")):
             client = get_llm_client()
@@ -72,7 +81,7 @@ class ClientTests(unittest.TestCase):
     @patch.dict(os.environ, FAKE_OPENAI, clear=True)
     def test_gpt_request_contract(self):
         tx = CaptureTransport(OPENAI_RESPONSE)
-        client = GPTClient(live=True, transport=tx, max_tokens=120, temperature=0.2)
+        client = GPTClient(live=True, budget=self.guard("gpt"), transport=tx, max_tokens=120, temperature=0.2)
         self.assertEqual(client.complete("question", system="system", max_tokens=100), "Mock transport result")
         endpoint, headers, body, opts = tx.requests[0]
         self.assertEqual(endpoint, "https://api.openai.com/v1/chat/completions")
@@ -86,7 +95,7 @@ class ClientTests(unittest.TestCase):
     @patch.dict(os.environ, FAKE_ANTHROPIC, clear=True)
     def test_claude_request_contract(self):
         tx = CaptureTransport(CLAUDE_RESPONSE)
-        client = ClaudeClient(live=True, transport=tx, max_tokens=120)
+        client = ClaudeClient(live=True, budget=self.guard("claude"), transport=tx, max_tokens=120)
         dialogue = [{"role": "system", "content": "be concise"}, {"role": "user", "content": "question"},
                     {"role": "assistant", "content": "answer"}, {"role": "user", "content": "follow up"}]
         self.assertEqual(client.chat(dialogue), "one\ntwo")
@@ -101,7 +110,7 @@ class ClientTests(unittest.TestCase):
     @patch.dict(os.environ, FAKE_OPENAI, clear=True)
     def test_flag_revocation_before_request(self):
         tx = CaptureTransport(OPENAI_RESPONSE)
-        client = GPTClient(live=True, transport=tx)
+        client = GPTClient(live=True, budget=self.guard("gpt"), transport=tx)
         os.environ["GENAI_ALLOW_LIVE"] = "0"
         with self.assertRaises(ConfigError):
             client.complete("synthetic")
@@ -110,7 +119,7 @@ class ClientTests(unittest.TestCase):
     @patch.dict(os.environ, FAKE_OPENAI, clear=True)
     def test_bounded_requests_and_failure_budget(self):
         tx = CaptureTransport({"choices": []})
-        client = GPTClient(live=True, transport=tx, max_calls_per_client=1)
+        client = GPTClient(live=True, budget=self.guard("gpt"), transport=tx, max_calls_per_client=1)
         with self.assertRaises(ProviderError):
             client.complete("synthetic")
         with self.assertRaises(BudgetError):
@@ -120,7 +129,7 @@ class ClientTests(unittest.TestCase):
     @patch.dict(os.environ, FAKE_ANTHROPIC, clear=True)
     def test_live_concurrent_client_budget(self):
         tx = CaptureTransport(CLAUDE_RESPONSE)
-        client = ClaudeClient(live=True, transport=tx, max_calls_per_client=2)
+        client = ClaudeClient(live=True, budget=self.guard("claude"), transport=tx, max_calls_per_client=2)
         def call(_):
             try:
                 client.complete("synthetic")
@@ -136,7 +145,7 @@ class ClientTests(unittest.TestCase):
     @patch.dict(os.environ, FAKE_OPENAI, clear=True)
     def test_input_and_output_boundaries(self):
         tx = CaptureTransport(OPENAI_RESPONSE)
-        client = GPTClient(live=True, transport=tx, max_input_bytes=128, max_tokens=10)
+        client = GPTClient(live=True, budget=self.guard("gpt"), transport=tx, max_input_bytes=128, max_tokens=10)
         for fn in [lambda: client.complete("é"*65), lambda: client.complete("   "),
                    lambda: client.complete("ok", max_tokens=11),
                    lambda: client.complete("ok", temperature=float("nan")),
@@ -159,7 +168,7 @@ class ClientTests(unittest.TestCase):
             {"error": {"message": "sensitive"}},
         ]:
             with self.assertRaises(ProviderError):
-                GPTClient(live=True, transport=CaptureTransport(response)).complete("fixture")
+                GPTClient(live=True, budget=self.guard("gpt"), transport=CaptureTransport(response)).complete("fixture")
 
     @patch.dict(os.environ, FAKE_ANTHROPIC, clear=True)
     def test_claude_truncated_tool_and_invalid_results(self):
@@ -170,7 +179,7 @@ class ClientTests(unittest.TestCase):
             {"stop_reason": "end_turn", "content": [{"type": "text", "text": None}]},
         ]:
             with self.assertRaises(ProviderError):
-                ClaudeClient(live=True, transport=CaptureTransport(response)).complete("fixture")
+                ClaudeClient(live=True, budget=self.guard("claude"), transport=CaptureTransport(response)).complete("fixture")
 
     @patch.dict(os.environ, FAKE_OPENAI, clear=True)
     def test_safe_errors_and_logging(self):
@@ -178,7 +187,7 @@ class ClientTests(unittest.TestCase):
         tx.post.side_effect = RuntimeError("provider body secret fixture-test-key")
         with self.assertLogs("src.handlers.error_handler", "WARNING") as logs:
             with self.assertRaises(ProviderError) as error:
-                GPTClient(live=True, transport=tx).complete("unshared fixture")
+                GPTClient(live=True, budget=self.guard("gpt"), transport=tx).complete("unshared fixture")
         self.assertNotIn("fixture-test-key", str(error.exception))
         self.assertNotIn("unshared fixture", "\n".join(logs.output))
         self.assertNotIn("provider body secret", "\n".join(logs.output))

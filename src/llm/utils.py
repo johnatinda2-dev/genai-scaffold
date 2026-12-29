@@ -44,9 +44,9 @@ def load_model_config(config_path=None) -> dict:
     return config
 
 
-def get_llm_client(config_path=None, *, live=False, transport=None) -> BaseLLMClient:
-    """Default offline; only explicit live=True + operator flag + API key can send."""
+def get_llm_client(config_path=None, *, live=False, transport=None, budget=None) -> BaseLLMClient:
+    """Default offline; live requires explicit opt-in, selected credential and durable budget."""
     config = load_model_config(config_path)
     active = config["active_model"]
     return PROVIDERS[active](**config.get("defaults", {}), **config[active],
-                             live=live, transport=transport)
+                             live=live, transport=transport, budget=budget)

@@ -4,6 +4,7 @@ from src.llm.base import BaseLLMClient
 
 
 class ClaudeClient(BaseLLMClient):
+    PROVIDER_NAME = "claude"
     KEY_NAME = "ANTHROPIC_API_KEY"
 
     def __init__(self, model="claude-sonnet-4-20250514", **kwargs):

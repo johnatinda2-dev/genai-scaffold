@@ -10,6 +10,7 @@ from typing import Optional
 from src.handlers.error_handler import BudgetError, ConfigError, InputError, ProviderError, handle_llm_errors
 from src.llm.transport import HTTPSJSONTransport
 from src.utils.rate_limiter import RateLimiter
+from src.utils.budget import BudgetGuard
 
 
 def bounded_int(value, minimum, maximum, label):
@@ -29,12 +30,13 @@ class BaseLLMClient(ABC):
     """Text-only provider client. The default is deterministic local demonstration."""
 
     KEY_NAME = ""
+    PROVIDER_NAME = ""
 
     def __init__(
         self, model: str, *, max_tokens: int = 4096, temperature: float = 0.7,
         timeout: float = 30, max_retries: int = 0, max_input_bytes: int = 32768,
         max_response_bytes: int = 262144, max_calls_per_minute: int = 6,
-        max_calls_per_client: int = 20, live: bool = False, transport=None,
+        max_calls_per_client: int = 20, live: bool = False, transport=None, budget=None,
     ):
         if not isinstance(model, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}", model):
             raise ConfigError("Invalid model identifier.")
@@ -54,6 +56,7 @@ class BaseLLMClient(ABC):
         self.live = live
         self._transport = transport
         self._api_key = None
+        self._budget = budget
         if live:
             if os.environ.get("GENAI_ALLOW_LIVE") != "1":
                 raise ConfigError("Live requests disabled. Explicit operator authorization is required.")
@@ -61,6 +64,9 @@ class BaseLLMClient(ABC):
             if (not self._api_key or self._api_key.startswith("your_")
                     or not re.fullmatch(r"[!-~]{1,512}", self._api_key)):
                 raise ConfigError("The selected provider credential is missing or invalid.")
+            if not isinstance(budget, BudgetGuard):
+                raise ConfigError("Live requests require an explicit durable budget guard.")
+            budget.validate(self.PROVIDER_NAME, self.model, self.max_input_bytes)
             self._transport = transport or HTTPSJSONTransport()
 
     def __repr__(self):
@@ -123,6 +129,9 @@ class BaseLLMClient(ABC):
         if os.environ.get("GENAI_ALLOW_LIVE") != "1":
             raise ConfigError("Live requests disabled.")
         self._reserve()
+        self._budget.reserve(self.PROVIDER_NAME, self.model, self.max_input_bytes, max_tokens)
+        if os.environ.get("GENAI_ALLOW_LIVE") != "1":
+            raise ConfigError("Live requests disabled.")  # reservation retained if revoked while waiting
         text = self._request_text(clean, max_tokens=max_tokens, temperature=temperature)
         if not isinstance(text, str) or not text.strip() or len(text.encode("utf-8")) > self.max_response_bytes:
             raise ProviderError("Provider did not return bounded non-empty text.")

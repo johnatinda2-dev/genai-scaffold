@@ -4,6 +4,7 @@ from src.llm.base import BaseLLMClient
 
 
 class GPTClient(BaseLLMClient):
+    PROVIDER_NAME = "gpt"
     KEY_NAME = "OPENAI_API_KEY"
 
     def __init__(self, model="gpt-4o", **kwargs):
