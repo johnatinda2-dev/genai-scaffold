@@ -33,10 +33,11 @@ python -m examples.basic_completion
 python -m examples.chat_session
 python -m examples.chain_prompts
 python -m examples.readiness
+python -m examples.draft_check
 ```
 
 Install the package with `python -m pip install .` for the reusable
-`genai-complete`, `genai-chat`, `genai-chain` and `genai-readiness` commands. Its default YAML
+`genai-complete`, `genai-chat`, `genai-chain`, `genai-readiness` and `genai-draft-check` commands. Its default YAML
 resources are included in the wheel. The example modules also work without
 installing the package when launched from the repository root. Provide
 `--config /path/to/model_config.yaml` to choose your own model settings.
@@ -56,6 +57,38 @@ print(client.complete(rendered["user"], system=rendered["system"]))
 A template may contain named text placeholders only. Both text inputs and
 outputs are bounded. Review actual generated outputs before using them for
 decisions. No tools, embeddings, images, file uploads or agents execute here.
+
+## Reviewable draft outputs
+
+For application workflows which need structured text rather than an arbitrary
+answer, define a small flat JSON contract. The same contract validates both
+providers after the existing request guard. It is independent of any provider's
+structured-output API and never silently repairs invalid output, retries a failed
+call, or publishes a draft.
+
+```python
+from src.prompt_engineering.draft_contract import DraftContract, TextField
+
+contract = DraftContract({"headline": TextField(120), "steps": TextField(200, 3)})
+result = contract.request(client, "Fictional source text.", task="Draft a short guide.")
+# Offline: {"mode": "offline_demo", "draft": None, "review_required": True}
+# An operator-authorized live response must pass exact shape/length validation.
+# It is always a review-only draft, never a factual guarantee or outbound action.
+```
+
+The contract accepts required keys containing nonempty bounded strings or bounded
+arrays of nonempty strings. It rejects duplicate/unknown/missing keys, malformed
+or trailing content, wrong types, oversized payloads and invalid text encodings.
+It is not a general JSON Schema implementation. Task instructions and field
+definitions must be trusted application code; send only selected authorized source
+text. Validation is syntactic, not proof of accuracy, source grounding, safety,
+rights or absence of prompt injection. Consumers must escape text on rendering,
+validate domain-specific claims, and require explicit human approval before use.
+An invalid live response consumes its existing reservation, with no extra call.
+
+Run `genai-draft-check` (or `python -m examples.draft_check`) to replay eight
+fictional accepted/rejected fixtures with no providers or actual generated content.
+The CLI reports only case IDs, pass/fail, and explicit evaluation limitations.
 
 ## Optional live provider use (not activated)
 
