@@ -14,6 +14,42 @@ DEFAULT_KEYS = {"timeout", "max_retries", "max_input_bytes", "max_response_bytes
                 "max_calls_per_minute", "max_calls_per_client"}
 
 
+class StrictConfigLoader(yaml.SafeLoader):
+    """Small declarative config only; reject ambiguous YAML overrides and aliases."""
+
+    def __init__(self, stream):
+        super().__init__(stream)
+        self._depth = 0
+        self._nodes = 0
+
+    def compose_node(self, parent, index):
+        self._nodes += 1
+        self._depth += 1
+        try:
+            if self._nodes > 2048 or self._depth > 24:
+                raise ConfigError("Configuration structure exceeds the safe limit.")
+            # Alias/merge expansion can conceal overridden keys and cause
+            # recursive or unexpectedly large values. Templates need neither.
+            if self.check_event(yaml.AliasEvent):
+                raise ConfigError("YAML aliases and merge keys are not supported.")
+            return super().compose_node(parent, index)
+        finally:
+            self._depth -= 1
+
+    def construct_mapping(self, node, deep=False):
+        seen = set()
+        for key_node, _ in node.value:
+            if key_node.tag == "tag:yaml.org,2002:merge":
+                raise ConfigError("YAML aliases and merge keys are not supported.")
+            key = self.construct_object(key_node, deep=deep)
+            if not isinstance(key, str):
+                raise ConfigError("Configuration mapping keys must be strings.")
+            if key in seen:
+                raise ConfigError("Duplicate YAML mapping keys are not allowed.")
+            seen.add(key)
+        return super().construct_mapping(node, deep=deep)
+
+
 def load_yaml(path, default_name):
     try:
         source = Path(path) if path is not None else files("config").joinpath(default_name)
@@ -21,7 +57,7 @@ def load_yaml(path, default_name):
             raw = f.read(65537)
         if len(raw) > 65536:
             raise ConfigError("Configuration exceeds the size limit.")
-        result = yaml.safe_load(raw)
+        result = yaml.load(raw, Loader=StrictConfigLoader)
     except (OSError, yaml.YAMLError, UnicodeError):
         raise ConfigError("Unable to load valid YAML configuration.") from None
     if not isinstance(result, dict):

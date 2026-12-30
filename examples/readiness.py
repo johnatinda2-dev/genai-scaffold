@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 import tempfile
 
-from src.handlers.error_handler import LLMError, BudgetError
+from src.handlers.error_handler import ConfigError, LLMError, BudgetError
 from src.utils.budget import SQLiteBudgetLedger, Quote, DailyLimits
 from src.utils.evaluation import evaluate_offline
 
@@ -36,6 +36,9 @@ def main():
             report["passed"]=report["passed"] and denied
         print(json.dumps(report,indent=2))
         return 0 if report["passed"] else 1
+    except ConfigError as error:
+        print(json.dumps({"mode":"offline_contract_only","passed":False,"provider_requests":0,"error_code":"configuration_invalid","error":str(error)}))
+        return 1
     except LLMError:
         print(json.dumps({"mode":"offline_contract_only","passed":False,"error":"Local readiness check failed"}))
         return 1

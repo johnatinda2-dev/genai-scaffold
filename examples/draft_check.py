@@ -2,7 +2,7 @@
 import argparse
 import json
 
-from src.handlers.error_handler import LLMError, ProviderError
+from src.handlers.error_handler import ConfigError, LLMError, ProviderError
 from src.llm.utils import get_llm_client
 from src.prompt_engineering.draft_contract import DraftContract, TextField
 
@@ -37,6 +37,9 @@ def main():
                           "model_quality":"not_evaluated","review_required":True,
                           "offline_generated_draft":False,"cases":cases,"passed":passed},indent=2))
         return 0 if passed else 1
+    except ConfigError as error:
+        print(json.dumps({"mode":"offline_draft_contract_only","passed":False,"provider_requests":0,"error_code":"configuration_invalid","error":str(error)}))
+        return 1
     except LLMError:
         print(json.dumps({"mode":"offline_draft_contract_only","passed":False,"error":"Local draft check failed"}))
         return 1
